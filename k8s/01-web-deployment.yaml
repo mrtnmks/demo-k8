@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# Stateless web app: a Deployment of identical, disposable pods behind a
+# Service. This is the workload type that benefits from K8s immediately.
+#
+# What each section demonstrates is called out in comments so you can narrate
+# the manifest live.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: 3                      # DEMO: declare desired state — "I want 3".
+  selector:
+    matchLabels:
+      app: web
+  strategy:
+    type: RollingUpdate           # DEMO: zero-downtime rollouts (slide 4).
+    rollingUpdate:
+      maxUnavailable: 0           # never drop below desired count during update
+      maxSurge: 1                 # add one new pod at a time
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: k8s-demo:v1      # built locally; see scripts/01-build.sh
+          imagePullPolicy: IfNotPresent   # use the local image, don't go to a registry
+          ports:
+            - containerPort: 8080
+          env:
+            # Downward API: inject this pod's own identity so the UI can show it.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          # DEMO: probes. Liveness restarts a hung pod; readiness gates traffic.
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8080 }
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          # DEMO: resource requests/limits make autoscaling + bin-packing work.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  # ClusterIP + the Service load-balances across all Ready pods. Refresh the
+  # browser and watch the pod name change — that's the Service spreading load.
+  type: ClusterIP
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
